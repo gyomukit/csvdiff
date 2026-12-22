@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV の違いを探す(2つの CSV を比較・差分)</title>
+<meta name="description" content="2つの CSV を比べて、増えた行、なくなった行、変わったところを色で示します。行や列の順番が違っても比べられます。無料、登録なし。ファイルはどこにも送りません。">
+<link rel="canonical" href="https://gyomukit.github.io/csvdiff/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CSV の違いを探す">
+<meta property="og:description" content="2つの CSV を比べて、増えた行、なくなった行、変わったところを示します。">
+<meta property="og:url" content="https://gyomukit.github.io/csvdiff/">
+<meta property="og:image" content="https://gyomukit.github.io/csvdiff/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --ink: #1d1d1f; --sub: #5f6168; --line: #e3e3e8; --bg: #fafafa; --panel: #fff; --accent: #1f6f5c; --add: #e2f3e6; --del: #fbe6e3; --mod: #fff0c9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--bg); line-height: 1.6;
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 20px 24px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .lead { margin: 0; color: var(--sub); font-size: 14px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
+  @media (max-width: 600px) { .two { grid-template-columns: 1fr; } }
+  .drop { display: block; position: relative; border: 2px dashed #c9cad1; border-radius: 10px; background: var(--panel); padding: 26px 16px; text-align: center; cursor: pointer; min-width: 0; }
+  .drop.over, .drop:focus-within { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, #fff); }
+  .drop.has { border-style: solid; border-color: var(--accent); }
+  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .drop b { display: block; }
+  .drop span { color: var(--sub); font-size: 14px; overflow-wrap: anywhere; }
+  .error { color: #b3261e; font-size: 14px; margin: 12px 0 0; }
+  .opts { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 14px; max-height: 130px; overflow: auto; }
+  .opts label { display: inline-flex; gap: 6px; align-items: center; }
+  .notes { color: #8a4f00; font-size: 13px; margin: 10px 0 0; padding-left: 1.2em; }
+  .hint { color: var(--sub); font-size: 12px; margin: 6px 0 0; }
+  .bar { display: flex; gap: 10px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
+  .key { display: inline-block; width: 12px; height: 12px; border: 1px solid rgba(0,0,0,.15); border-radius: 2px; }
+  .key.add { background: var(--add); } .key.del { background: var(--del); } .key.mod { background: var(--mod); } .key.same { background: #fff; }
+  button.primary { font: inherit; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 8px 16px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  button.primary:disabled { opacity: .4; cursor: default; }
+  button.primary svg { width: 16px; height: 16px; }
+  .tablewrap { overflow: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-top: 10px; }
+  table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  th { position: sticky; top: 0; background: #f4f4f6; font-weight: 600; }
+  tr.add td { background: var(--add); } tr.del td { background: var(--del); } td.ch { background: var(--mod); }
+  td del { color: #8b3a30; margin-right: 8px; } td ins { text-decoration: none; font-weight: 600; }
+  .none { padding: 20px; margin: 0; text-align: center; color: var(--sub); font-size: 14px; }
+  .more { max-width: 1080px; margin: 0 auto; padding: 8px 20px 40px; font-size: 14px; color: var(--sub); }
+  .more > * { max-width: 44em; }
+  .more h2 { color: var(--ink); }
+  .more a { color: var(--accent); font-weight: 600; }
+  .more ul, .more ol { padding-left: 1.4em; margin: 0; }
+  footer { text-align: center; color: var(--sub); font-size: 12px; padding: 0 20px 32px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>CSV の違いを探す</h1>
+  <p class="lead">2つの CSV を比べて、増えた行、なくなった行、変わったところを出します。ファイルはこのブラウザの中で読むだけで、どこにも送りません。</p>
+
+  <div class="two">
+    <label class="drop" data-side="0"><b>前の CSV</b><span>ここにドロップするか、クリックして選ぶ</span><input type="file" accept=".csv,.tsv,.txt,text/csv"></label>
+    <label class="drop" data-side="1"><b>後の CSV</b><span>ここにドロップするか、クリックして選ぶ</span><input type="file" accept=".csv,.tsv,.txt,text/csv"></label>
+  </div>
+  <p class="error" id="error" role="alert" hidden></p>
+
+  <div id="after" hidden>
+    <h2>同じ行を見分ける目印の列</h2>
+    <div class="opts" id="keys"></div>
+    <p class="hint">社員番号や商品コードのように、行ごとに違う値が入っている列を選びます。1つも選ばないと、行全体が同じかどうかで比べます。</p>
+    <div class="opts" style="margin-top:12px"><label><input type="checkbox" id="trim" checked> 前後の空白の違いは無視する</label></div>
+    <ul class="notes" id="notes"></ul>
+
+    <h2>違い</h2>
+    <div class="bar">
+      <div class="opts" id="types">
+        <label><input type="checkbox" value="mod" checked><i class="key mod"></i>変わった <span data-n="mod"></span></label>
+        <label><input type="checkbox" value="add" checked><i class="key add"></i>増えた <span data-n="add"></span></label>
+        <label><input type="checkbox" value="del" checked><i class="key del"></i>なくなった <span data-n="del"></span></label>
+        <label><input type="checkbox" value="same"><i class="key same"></i>同じ <span data-n="same"></span></label>
+      </div>
+      <button type="button" class="primary" id="save">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        Excel ファイルで保存</button>
+    </div>
+    <div class="tablewrap" id="out"></div>
+    <p class="hint" id="limit"></p>
+  </div>
+</div>
+
+<div class="more">
+  <h2>使い方</h2>
+  <ol>
+    <li>古いほうを「前の CSV」、新しいほうを「後の CSV」に入れます。</li>
+    <li>目印の列を確かめます。最初は、値の重複がない列を自動で選んでいます。</li>
+    <li>色の付いた行を確かめます。必要なら Excel ファイルで保存できます。</li>
+  </ol>
+  <h2>比べ方</h2>
+  <ul>
+    <li>列は1行目の列名で合わせます。列や行の順番が違っていても比べられます。</li>
+    <li>値は文字として比べます。「100」と「100.0」、「1/5」と「01/05」は違うものとして出ます。</li>
+    <li>文字コードは UTF-8 と Shift_JIS を自動で見分けます。2つのファイルで違っていても構いません。</li>
+  </ul>
+  <h2>ほかのツール</h2>
+  <p><a href="https://gyomukit.github.io/csvmerge/">CSV まとめ</a> 複数の CSV を1つにします。</p>
+  <p><a href="https://gyomukit.github.io/csvexcel/">CSV を Excel に変換</a> 先頭の 0 が消えない Excel ファイルにします。</p>
+</div>
+<footer><a href="https://gyomukit.github.io/">gyomukit</a></footer>
+
+<script src="csvexcel.js"></script>
+<script src="csvdiff.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); }, LIMIT = 500;
+  var drops = document.querySelectorAll(".drop"), side = [null, null], result = null;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fail(m) { $("error").textContent = m || ""; $("error").hidden = !m; }
+  function checked(id) { return Array.prototype.map.call($(id).querySelectorAll("input:checked"), function (e) { return e.value; }); }
+
+  function set(i, name, rows, encoding) {
+    side[i] = CsvDiff.table(rows);
+    drops[i].classList.add("has");
+    drops[i].querySelector("span").textContent = name + "(" + side[i].body.length.toLocaleString() + "行、" + encoding + ")";
+  }
+
+  function open(i, f) {
+    if (!f) return;
+    fail("");
+    f.arrayBuffer().then(function (buf) {
+      var b = new Uint8Array(buf);
+      if (b[0] === 0x50 && b[1] === 0x4B) throw new Error(f.name + " は CSV ではなく Excel か ZIP のファイルです");
+      var d = CsvExcel.decode(b), rows = CsvExcel.parse(d.text);
+      if (!rows.length) throw new Error(f.name + " の中身が空です");
+      set(i, f.name, rows, d.encoding);
+      ready();
+    }).catch(function (e) { fail(e.message); });
+  }
+
+  function ready() {
+    if (!side[0] || !side[1]) return;
+    var key = CsvDiff.guessKey(side[0], side[1]);
+    $("keys").innerHTML = CsvDiff.common(side[0], side[1]).map(function (h) {
+      return '<label><input type="checkbox" value="' + esc(h) + '"' + (h === key ? " checked" : "") + "> " + esc(h) + "</label>";
+    }).join("");
+    compare();
+  }
+
+  function compare() {
+    fail("");
+    try { result = CsvDiff.diff(side[0], side[1], checked("keys"), { trim: $("trim").checked }); }
+    catch (e) { result = null; $("after").hidden = true; fail(e.message); return; }
+    $("after").hidden = false;
+    $("notes").innerHTML = result.notes.map(function (m) { return "<li>" + esc(m) + "</li>"; }).join("");
+    Object.keys(result.count).forEach(function (k) { document.querySelector('[data-n="' + k + '"]').textContent = result.count[k].toLocaleString() + "行"; });
+    render();
+  }
+
+  function render() {
+    var types = checked("types"), rows = result.rows.filter(function (r) { return types.indexOf(r.type) >= 0; }), c = result.count;
+    $("save").disabled = !rows.length;
+    $("limit").textContent = rows.length > LIMIT ? "先頭の " + LIMIT + " 行だけ表示しています。保存されるファイルには全部入ります。" : "";
+    if (!rows.length) {
+      $("out").innerHTML = '<p class="none">' + (c.add + c.del + c.mod ? "選んだ種類の行はありません" : "違いはありませんでした") + "</p>";
+      return;
+    }
+    $("out").innerHTML = "<table><thead><tr><th>違い</th>" + result.header.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      rows.slice(0, LIMIT).map(function (r) {
+        return '<tr class="' + r.type + '"><td>' + CsvDiff.LABEL[r.type] + "</td>" + r.cells.map(function (x) {
+          if (x.changed) return '<td class="ch" title="' + esc(x.a + " → " + x.b) + '"><del>' + esc(x.a || "(空)") + "</del><ins>" + esc(x.b || "(空)") + "</ins></td>";
+          var v = r.type === "del" ? x.a : x.b;
+          return '<td title="' + esc(v) + '">' + esc(v) + "</td>";
+        }).join("") + "</tr>";
+      }).join("") + "</tbody></table>";
+  }
+
+  Array.prototype.forEach.call(drops, function (d, i) {
+    d.addEventListener("dragover", function (e) { e.preventDefault(); d.classList.add("over"); });
+    d.addEventListener("dragleave", function () { d.classList.remove("over"); });
+    d.addEventListener("drop", function (e) {
+      e.preventDefault(); d.classList.remove("over");
+      open(i, e.dataTransfer.files[0]);
+    });
+    d.querySelector("input").addEventListener("change", function () { open(i, this.files[0]); this.value = ""; });
+  });
+  $("keys").addEventListener("change", compare);
+  $("trim").addEventListener("change", compare);
+  $("types").addEventListener("change", render);
+  $("save").addEventListener("click", function () {
+    try {
+      var rows = CsvDiff.toRows(result, checked("types"));
+      // 番号の先頭の 0 などが変わらないよう、列の種類は CsvExcel に決めさせる
+      var blob = new Blob([CsvExcel.toXlsx(rows, CsvExcel.columns(rows, true), true)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "CSVの違い.xlsx";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    } catch (e) { fail(e.message); }
+  });
+
+  // 見本(#sample)
+  if (location.hash === "#sample") {
+    set(0, "商品_11月.csv", [["商品コード", "商品名", "価格", "在庫"], ["0101", "ノート A5", "180", "42"], ["0102", "ノート B5", "220", "15"], ["0205", "ボールペン 黒", "120", "200"], ["0310", "付箋", "300", "8"]], "Shift_JIS");
+    set(1, "商品_12月.csv", [["商品コード", "商品名", "価格", "在庫"], ["0101", "ノート A5", "200", "35"], ["0205", "ボールペン 黒", "120", "200"], ["0310", "付箋", "300", ""], ["0411", "クリアファイル", "90", "60"]], "UTF-8");
+    ready();
+  }
+})();
+</script>
+</body>
+</html>
